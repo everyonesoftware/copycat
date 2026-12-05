@@ -19,7 +19,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
-import net.everyonesoftware.android.updates.UpdatePanel
+import net.everyonesoftware.android.updates.UpdatePanelContent
 import net.everyonesoftware.android.updates.UpdatePanelStage
 import net.everyonesoftware.android.updates.UpdatePanelState
 
@@ -46,7 +46,7 @@ internal object CopycatUpdates {
                         Text("Updates", color = scheme.onBackground, style = MaterialTheme.typography.headlineMedium)
                         Text("Check now opens GitHub. Sign in with an account that can access Copycat to check for and download updates.",
                             color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                        UpdatePanel(
+                        UpdatePanelContent(
                             update = UpdatePanelState(version, if (error == null) UpdatePanelStage.IDLE else UpdatePanelStage.ERROR,
                                 hasChecked = false, release = null, error = error, downloadedBytes = 0),
                             onCheck = {

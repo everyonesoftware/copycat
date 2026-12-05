@@ -34,7 +34,7 @@ import net.everyonesoftware.android.launcher.LauncherIcons;
 
 public final class MainActivity extends ComponentActivity {
     private static final int GRANTS = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
-    private enum Screen { LIBRARY, CHOOSE, CAPTURE, SETTINGS, THEMES, UPDATES }
+    private enum Screen { LIBRARY, CHOOSE, CAPTURE, SETTINGS }
     private enum Mode {
         OBJECT("Object", "Keep the curves and fine detail.", "Start at eye level, then circle the object. Overlap each photo with the last. Take a second pass from higher up to catch the top."),
         ROOM("Room", "Capture the structure of an interior.", "Walk the perimeter and photograph wall corners, the floor, and ceiling edges. Catch the same wall above and beside furniture when possible."),
@@ -46,7 +46,7 @@ public final class MainActivity extends ComponentActivity {
     }
     private KittenTheme theme;
     private LauncherIcons launcherIcons;
-    private Screen screen=Screen.LIBRARY, previous=Screen.LIBRARY;
+    private Screen screen=Screen.LIBRARY;
     private Mode mode=Mode.OBJECT;
     private CaptureStore store;
     private File session;
@@ -69,8 +69,8 @@ public final class MainActivity extends ComponentActivity {
             Arrays.stream(KittenTheme.values()).filter(t->t!=KittenTheme.ORIGINAL).map(MainActivity::aliasName).toArray(String[]::new));
         applyLauncher();
         if(saved!=null) {
-            screen=Screen.valueOf(saved.getString("screen", "LIBRARY"));
-            previous=Screen.valueOf(saved.getString("previous", "LIBRARY"));
+            String savedScreen=saved.getString("screen", "LIBRARY");
+            screen="THEMES".equals(savedScreen)||"UPDATES".equals(savedScreen)?Screen.SETTINGS:Screen.valueOf(savedScreen);
             mode=Mode.valueOf(saved.getString("mode", "OBJECT"));
             String name=saved.getString("session");
             if(name!=null) try { session=store.resolve(name); } catch(IOException x) { screen=Screen.LIBRARY; }
@@ -82,7 +82,7 @@ public final class MainActivity extends ComponentActivity {
 
     @Override public void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        out.putString("screen",screen.name()); out.putString("previous",previous.name()); out.putString("mode",mode.name());
+        out.putString("screen",screen.name()); out.putString("mode",mode.name());
         if(session!=null) out.putString("session",session.getName());
         if(pendingUri!=null) out.putString("pending",pendingUri.toString());
     }
@@ -143,8 +143,6 @@ public final class MainActivity extends ComponentActivity {
     private void navigateBack() {
         switch(screen) {
             case CAPTURE: leaveCapture(Screen.LIBRARY); break;
-            case THEMES: go(previous); break;
-            case UPDATES: go(Screen.SETTINGS); break;
             case SETTINGS: go(Screen.LIBRARY); break;
             case CHOOSE: go(Screen.LIBRARY); break;
             default: break;
@@ -223,17 +221,10 @@ public final class MainActivity extends ComponentActivity {
                 break;
             case SETTINGS:
                 heading("COPYCAT","Settings","Manage appearance and app updates.");
-                add(body,button("Themes · "+theme.title,false,()->{previous=Screen.SETTINGS;go(Screen.THEMES);}),18);
-                add(body,button("Current Version / Updates",false,()->go(Screen.UPDATES)),10);
-                break;
-            case UPDATES:
-                var updates=CopycatUpdates.create(this,theme);
-                var area=new LinearLayout.LayoutParams(-1,0,1); area.setMargins(dp(21),dp(19),dp(21),0);
-                root.removeView(scroll);
-                root.addView(updates,area);
-                break;
-            case THEMES:
-                heading("APPEARANCE","Pick your Copy Kitten","Your app colors and launcher icon change together.");
+                var themesTitle=text("Themes",20,theme.text,true);
+                ViewCompat.setAccessibilityHeading(themesTitle,true);
+                add(body,themesTitle,24);
+                add(body,text("Your app colors and launcher icon change together.",16,theme.muted,false),5);
                 for(var choice:KittenTheme.values()) {
                     var b=button(choice.title+" · "+choice.cat+(choice==theme?" · Selected":""),choice==theme,()->{
                         if(choice==theme)return;
@@ -246,6 +237,7 @@ public final class MainActivity extends ComponentActivity {
                     b.setCompoundDrawablesRelative(drawable,null,null,null); b.setCompoundDrawablePadding(dp(9)); b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
                     add(body,b,9);
                 }
+                add(body,CopycatUpdates.create(this,theme),24);
                 break;
         }
         setContentView(root);
