@@ -2,16 +2,13 @@ package org.everyonesoftware.copycat;
 
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
-import android.content.ComponentName;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
-import android.graphics.Typeface;
 import android.graphics.BitmapFactory;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
 import android.view.Gravity;
@@ -31,8 +28,9 @@ import androidx.core.view.WindowInsetsCompat;
 import java.io.File;
 import java.io.IOException;
 import java.text.DateFormat;
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
+import net.everyonesoftware.android.launcher.LauncherIcons;
 
 public final class MainActivity extends ComponentActivity {
     private static final int GRANTS = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
@@ -47,6 +45,7 @@ public final class MainActivity extends ComponentActivity {
         static Mode from(File session) { return valueOf(CaptureStore.mode(session).toUpperCase(java.util.Locale.ROOT)); }
     }
     private KittenTheme theme;
+    private LauncherIcons launcherIcons;
     private Screen screen=Screen.LIBRARY, previous=Screen.LIBRARY;
     private Mode mode=Mode.OBJECT;
     private CaptureStore store;
@@ -66,6 +65,8 @@ public final class MainActivity extends ComponentActivity {
         getOnBackPressedDispatcher().addCallback(this, back);
         store=new CaptureStore(new File(getFilesDir(),"captures"),MainActivity::decodesJpeg);
         theme=KittenTheme.valueOf(getPreferences(MODE_PRIVATE).getString("kitten", "ORIGINAL"));
+        launcherIcons=new LauncherIcons(this, aliasName(KittenTheme.ORIGINAL),
+            Arrays.stream(KittenTheme.values()).filter(t->t!=KittenTheme.ORIGINAL).map(MainActivity::aliasName).toArray(String[]::new));
         applyLauncher();
         if(saved!=null) {
             screen=Screen.valueOf(saved.getString("screen", "LIBRARY"));
@@ -86,27 +87,8 @@ public final class MainActivity extends ComponentActivity {
         if(pendingUri!=null) out.putString("pending",pendingUri.toString());
     }
 
-    private ComponentName alias(KittenTheme t) { return new ComponentName(this,getPackageName()+"."+t.alias); }
-    private void applyLauncher() {
-        var manager=getPackageManager();
-        if(Build.VERSION.SDK_INT>=33) {
-            var changes=new ArrayList<PackageManager.ComponentEnabledSetting>();
-            for(var t:KittenTheme.values()) {
-                int target=desired(t);
-                if(manager.getComponentEnabledSetting(alias(t))!=target)
-                    changes.add(new PackageManager.ComponentEnabledSetting(alias(t),target,PackageManager.DONT_KILL_APP));
-            }
-            if(!changes.isEmpty()) manager.setComponentEnabledSettings(changes);
-        } else {
-            setAlias(manager,theme);
-            for(var t:KittenTheme.values()) if(t!=theme) setAlias(manager,t);
-        }
-    }
-    private int desired(KittenTheme t) { return t==theme?PackageManager.COMPONENT_ENABLED_STATE_ENABLED:PackageManager.COMPONENT_ENABLED_STATE_DISABLED; }
-    private void setAlias(PackageManager manager, KittenTheme t) {
-        if(manager.getComponentEnabledSetting(alias(t))!=desired(t))
-            manager.setComponentEnabledSetting(alias(t),desired(t),PackageManager.DONT_KILL_APP);
-    }
+    private static String aliasName(KittenTheme t) { return MainActivity.class.getPackage().getName()+"."+t.alias; }
+    private void applyLauncher() { launcherIcons.select(aliasName(theme)); }
 
     private void capture() {
         if(pendingUri!=null) return;

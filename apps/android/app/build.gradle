@@ -1,11 +1,16 @@
 plugins { id 'com.android.application' version '8.13.2' }
 
-def gitCount = providers.exec {
-    workingDir(rootDir)
-    commandLine('git', 'rev-list', '--count', 'HEAD')
-    ignoreExitValue = true
+def git = { String... args ->
+    providers.exec { workingDir(rootDir); commandLine(['git', '--no-replace-objects'] + args.toList()) }.standardOutput.asText.get().trim()
 }
-def count = gitCount.result.get().exitValue == 0 ? gitCount.standardOutput.asText.get().trim().toInteger() : 0
+if (file(git('rev-parse', '--show-toplevel')).canonicalFile != rootDir.canonicalFile || git('rev-parse', '--is-shallow-repository') != 'false') {
+    throw new GradleException('Copycat versioning requires its own full Git checkout.')
+}
+def source = git('rev-parse', 'HEAD')
+def ciSource = providers.environmentVariable('GITHUB_SHA').orNull
+if (ciSource != null && ciSource != source) throw new GradleException('The checkout does not match GITHUB_SHA.')
+def count = git('rev-list', '--count', source).toInteger()
+if (count < 1 || count > 65534) throw new GradleException('Commit count is out of range.')
 android {
     namespace 'org.everyonesoftware.copycat'
     compileSdk 36
@@ -13,12 +18,14 @@ android {
         applicationId 'org.everyonesoftware.copycat'
         minSdk 26
         targetSdk 36
-        versionCode Math.max(1, count)
+        versionCode count
         versionName "0.1.${count}"
     }
+    buildTypes { debug { applicationIdSuffix '.debug' } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
+    implementation 'net.everyonesoftware.android:launcher-icons:0.1.9'
     implementation 'androidx.activity:activity:1.11.0'
     implementation 'androidx.core:core:1.17.0'
     testImplementation 'junit:junit:4.13.2'

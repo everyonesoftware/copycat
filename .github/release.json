@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "name": "Copycat",
+  "versionSource": "git-commit-count",
+  "verify": "scripts/verify-release-inputs.sh",
+  "platforms": {
+    "android": {
+      "label": "Android",
+      "path": "release-stage/android",
+      "script": "scripts/build-android-release.sh",
+      "prepare": "scripts/prepare-android-release.mjs",
+      "inputs": ["apps/android/", "scripts/", "gradle/", "gradlew", "gradlew.bat", "gradle.properties", "settings.gradle", ".github/"]
+    }
+  }
+}

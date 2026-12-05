@@ -4,6 +4,14 @@ Copycat is a native Android app for scanning objects, rooms, and buildings into 
 
 Original is the default theme. Marmalade, Black Tie, Patchwork, Blue Point, and Silver Sage pair a cat coat with an app palette and adaptive launcher icon.
 
+## Downloads
+
+| Platform | Download |
+| --- | --- |
+| Android | [Latest release](https://github.com/everyonesoftware/copycat/releases/latest) |
+
+Pushes to `main` use [workflows-common](https://github.com/everyonesoftware/workflows-common) for signed releases. The version is `0.1.N` and the Android build code is `N`, the number of commits reachable from the exact build commit. Pull requests validate without release credentials. Debug builds use `org.everyonesoftware.copycat.debug`.
+
 ## Development
 
-With JDK 17+ and Android SDK 36, run `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` (use `gradlew.bat` on Windows). Install the resulting debug APK on a test device to try camera capture. Capture projects remain in app-private storage.
+With JDK 21, Android SDK 36, and a full Git checkout, run `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` (use `gradlew.bat` on Windows). Install the resulting debug APK on a test device to try camera capture. Capture projects remain in app-private storage. Launcher alias switching uses the `launcher-icons` library from Android Common, restored from Maven Central without credentials.

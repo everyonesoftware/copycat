@@ -2,37 +2,31 @@ name: Android
 on:
   push:
     branches: [main]
-    paths: ['apps/android/**', 'gradle/**', 'gradlew*', '*.gradle', 'gradle.properties', '.github/workflows/android.yml']
   pull_request:
-    paths: ['apps/android/**', 'gradle/**', 'gradlew*', '*.gradle', 'gradle.properties', '.github/workflows/android.yml']
-permissions:
-  contents: read
+permissions: {}
 jobs:
-  verify:
-    runs-on: ubuntu-latest
+  verify-pr:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Build and test
-        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
-      - name: Verify APK version
-        id: version
-        run: |
-          count=$(git rev-list --count HEAD)
-          apk=apps/android/app/build/outputs/apk/debug/app-debug.apk
-          aapt=$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1)
-          package=$("$aapt" dump badging "$apk" | sed -n '1p')
-          [[ "$package" == *"versionCode='$count'"*"versionName='0.1.$count'"* ]]
-          echo "version=0.1.$count" >> "$GITHUB_OUTPUT"
-          echo "Verified Android 0.1.$count (build $count)" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: copycat-android-${{ steps.version.outputs.version }}-debug
-          path: apps/android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+      - uses: everyonesoftware/workflows-common/actions/setup-native-android-v1@21a071fdb747a8a652c88475ad71158af411c7eb
+      - run: bash gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+  release:
+    if: github.event_name == 'push' && github.repository == 'everyonesoftware/copycat'
+    permissions:
+      contents: write
+    uses: everyonesoftware/workflows-common/.github/workflows/release-v1.yml@21a071fdb747a8a652c88475ad71158af411c7eb
+    with:
+      config: .github/release.json
+    secrets:
+      keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+      key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
