@@ -34,7 +34,7 @@ import net.everyonesoftware.android.launcher.LauncherIcons;
 
 public final class MainActivity extends ComponentActivity {
     private static final int GRANTS = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
-    private enum Screen { LIBRARY, CHOOSE, CAPTURE, THEMES }
+    private enum Screen { LIBRARY, CHOOSE, CAPTURE, SETTINGS, THEMES, UPDATES }
     private enum Mode {
         OBJECT("Object", "Keep the curves and fine detail.", "Start at eye level, then circle the object. Overlap each photo with the last. Take a second pass from higher up to catch the top."),
         ROOM("Room", "Capture the structure of an interior.", "Walk the perimeter and photograph wall corners, the floor, and ceiling edges. Catch the same wall above and beside furniture when possible."),
@@ -144,6 +144,8 @@ public final class MainActivity extends ComponentActivity {
         switch(screen) {
             case CAPTURE: leaveCapture(Screen.LIBRARY); break;
             case THEMES: go(previous); break;
+            case UPDATES: go(Screen.SETTINGS); break;
+            case SETTINGS: go(Screen.LIBRARY); break;
             case CHOOSE: go(Screen.LIBRARY); break;
             default: break;
         }
@@ -189,7 +191,7 @@ public final class MainActivity extends ComponentActivity {
         var top=new LinearLayout(this); top.setGravity(Gravity.CENTER_VERTICAL); top.setPadding(dp(17),dp(9),dp(17),dp(8));
         var logo=new ImageView(this); logo.setImageResource(theme.icon); top.addView(logo,new LinearLayout.LayoutParams(dp(47),dp(47)));
         var brand=text("Copycat",24,theme.text,true); var brandParams=new LinearLayout.LayoutParams(0,-2,1); brandParams.leftMargin=dp(9); top.addView(brand,brandParams);
-        if(screen==Screen.LIBRARY) top.addView(button("Themes",false,()->{previous=screen;go(Screen.THEMES);}));
+        if(screen==Screen.LIBRARY) top.addView(button("Settings",false,()->go(Screen.SETTINGS)));
         else top.addView(button("Back",false,this::navigateBack));
         root.addView(top);
         var scroll=new ScrollView(this); scroll.setFillViewport(true); scroller=scroll;
@@ -218,6 +220,17 @@ public final class MainActivity extends ComponentActivity {
                 if(error!=null) card("Capture needs attention",error);
                 var take=button("Take photo",true,()->{error=null;capture();}); take.setEnabled(pendingUri==null); add(body,take,17);
                 add(body,button("Done",false,()->leaveCapture(Screen.LIBRARY)),10);
+                break;
+            case SETTINGS:
+                heading("COPYCAT","Settings","Manage appearance and app updates.");
+                add(body,button("Themes · "+theme.title,false,()->{previous=Screen.SETTINGS;go(Screen.THEMES);}),18);
+                add(body,button("Current Version / Updates",false,()->go(Screen.UPDATES)),10);
+                break;
+            case UPDATES:
+                var updates=CopycatUpdates.create(this,theme);
+                var area=new LinearLayout.LayoutParams(-1,0,1); area.setMargins(dp(21),dp(19),dp(21),0);
+                root.removeView(scroll);
+                root.addView(updates,area);
                 break;
             case THEMES:
                 heading("APPEARANCE","Pick your Copy Kitten","Your app colors and launcher icon change together.");
