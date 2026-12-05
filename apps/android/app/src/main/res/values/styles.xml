@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Copycat</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowBackground">#242044</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+</resources>

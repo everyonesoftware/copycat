@@ -1,0 +1,38 @@
+name: Android
+on:
+  push:
+    branches: [main]
+    paths: ['apps/android/**', 'gradle/**', 'gradlew*', '*.gradle', 'gradle.properties', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['apps/android/**', 'gradle/**', 'gradlew*', '*.gradle', 'gradle.properties', '.github/workflows/android.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build and test
+        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - name: Verify APK version
+        id: version
+        run: |
+          count=$(git rev-list --count HEAD)
+          apk=apps/android/app/build/outputs/apk/debug/app-debug.apk
+          aapt=$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1)
+          package=$("$aapt" dump badging "$apk" | sed -n '1p')
+          [[ "$package" == *"versionCode='$count'"*"versionName='0.1.$count'"* ]]
+          echo "version=0.1.$count" >> "$GITHUB_OUTPUT"
+          echo "Verified Android 0.1.$count (build $count)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: copycat-android-${{ steps.version.outputs.version }}-debug
+          path: apps/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
