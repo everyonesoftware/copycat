@@ -103,11 +103,21 @@ public final class MainActivity extends ComponentActivity {
     private void applyLauncher() { launcherIcons.select(aliasName(theme)); }
 
     void installUpdate() {
+        if (!canLaunchUpdate()) return;
         updater.install(intent -> launchUpdateActivity(installPermission,intent), intent -> launchUpdateActivity(installer,intent));
     }
 
+    @Override protected void onPause() {
+        updater.invalidateInstallPreparation();
+        super.onPause();
+    }
+
+    private boolean canLaunchUpdate() {
+        return screen==Screen.SETTINGS && getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED);
+    }
+
     private boolean launchUpdateActivity(androidx.activity.result.ActivityResultLauncher<Intent> launcher,Intent intent) {
-        if(screen!=Screen.SETTINGS || !getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) return false;
+        if (!canLaunchUpdate()) return false;
         launcher.launch(intent);
         return true;
     }
@@ -240,6 +250,7 @@ public final class MainActivity extends ComponentActivity {
     }
     private void render() { render(false); }
     private void render(boolean restoreThemeFocus) {
+        if (screen!=Screen.SETTINGS) updater.invalidateInstallPreparation();
         back.setEnabled(screen!=Screen.LIBRARY);
         var root=column(); root.setBackgroundColor(theme.bg);
         WindowCompat.setDecorFitsSystemWindows(getWindow(),false);

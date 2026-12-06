@@ -1,22 +1,17 @@
 package org.everyonesoftware.copycat
 
 import android.app.Application
-import android.content.ClipData
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
-import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.File
 import java.io.InterruptedIOException
+import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +21,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import net.everyonesoftware.android.updates.GitHubApkClient
 import net.everyonesoftware.android.updates.GitHubApkOffer
+import net.everyonesoftware.android.updates.UpdateApkExpectation
+import net.everyonesoftware.android.updates.UpdateApkHandoff
+import net.everyonesoftware.android.updates.UpdateApkInstaller
+import net.everyonesoftware.android.updates.UpdateApkVerifier
 import net.everyonesoftware.android.updates.UpdatePanelOffer
 import net.everyonesoftware.android.updates.UpdatePanelStage
 import net.everyonesoftware.android.updates.UpdatePanelState
@@ -33,15 +32,18 @@ import net.everyonesoftware.android.updates.UpdatePanelState
 /** Activity-scoped; Settings rendering never owns operations or the verified APK. */
 internal class CopycatUpdateController(private val app: Application) : AndroidViewModel(app) {
     private val client = GitHubApkClient("everyonesoftware", "copycat", "copycat")
-    private val manager = app.packageManager
-    private val installed = installedInfo(0)
+    private val apkInstaller = UpdateApkInstaller(app)
+    private val apkVerifier = UpdateApkVerifier(app)
+    @Suppress("DEPRECATION")
+    private val installed = app.packageManager.getPackageInfo(app.packageName, 0)
     private val installedVersion = installed.versionName ?: "Unknown"
     private val installedBuild = installed.buildCode()
     private val downloadDirectory = File(app.cacheDir, "copycat-update-download")
-    private val installDirectory = File(app.cacheDir, "copycat-update-install")
+    private val installDirectory = apkInstaller.stagingDirectory
+    private val installFlow = UpdateInstallFlow()
     private var offer: GitHubApkOffer? = null
-    private var candidate: File? = null
-    private var flight: ExternalFlight? = null
+    // Never reconstruct READY from a cached file or restore an outstanding launch after process death.
+    private var candidate: StagedUpdate? = null
     private var cancellation: AtomicBoolean? = null
 
     private val received = MutableStateFlow(0L)
@@ -91,7 +93,7 @@ internal class CopycatUpdateController(private val app: Application) : AndroidVi
         setStage(UpdatePanelStage.DOWNLOADING)
         viewModelScope.launch {
             var staged: File? = null
-            var verified: File? = null
+            var verified: StagedUpdate? = null
             try {
                 runInterruptible(Dispatchers.IO) {
                     throwIfStopped(stop)
@@ -108,11 +110,11 @@ internal class CopycatUpdateController(private val app: Application) : AndroidVi
                 setStage(UpdatePanelStage.VERIFYING)
                 runInterruptible(Dispatchers.IO) {
                     val temp = checkNotNull(staged)
-                    verify(temp, release)
+                    apkVerifier.verify(temp, UpdateApkExpectation(release))
                     ensureDirectory(installDirectory)
                     val target = File(installDirectory, temp.name)
-                    check(!target.exists() && temp.renameTo(target))
-                    verified = target
+                    Files.move(temp.toPath(), target.toPath())
+                    verified = StagedUpdate(target)
                 }
                 candidate = checkNotNull(verified)
                 received.value = release.size
@@ -146,62 +148,60 @@ internal class CopycatUpdateController(private val app: Application) : AndroidVi
         val apk = candidate ?: return
         val release = offer ?: return
         if (busy() || panel.stage != UpdatePanelStage.READY) return
+        val tap = installFlow.begin() ?: return
         installHint = null
-        setStage(UpdatePanelStage.READY)
-        if (!canRequestInstall()) {
-            launchExternal(ExternalFlight.PERMISSION, launchPermission,
-                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", app.packageName, null)))
-            return
-        }
         setStage(UpdatePanelStage.VERIFYING)
         viewModelScope.launch {
-            val intent = try {
+            val handoff = try {
                 runInterruptible(Dispatchers.IO) {
-                    verify(apk, release)
-                    installerIntent(apk)
+                    apkInstaller.prepare(apk.file, UpdateApkExpectation(release))
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
+                installFlow.invalidatePreparation()
                 candidate = null
                 apk.discard()
                 setStage(UpdatePanelStage.ERROR, "Couldn't prepare the verified update. Download it again.")
                 return@launch
             }
             setStage(UpdatePanelStage.READY)
-            launchExternal(ExternalFlight.INSTALLER, launchInstaller, intent)
+            when (handoff) {
+                is UpdateApkHandoff.NeedsPermission -> launchExternal(tap, UpdateDestination.PERMISSION, apk) {
+                    launchPermission(handoff.intent)
+                }
+                is UpdateApkHandoff.Ready -> launchExternal(tap, UpdateDestination.INSTALLER, apk) {
+                    launchInstaller(handoff.intent)
+                }
+            }
         }
     }
 
+    fun invalidateInstallPreparation() = installFlow.invalidatePreparation()
+
     fun permissionReturned() {
-        if (flight != ExternalFlight.PERMISSION) return
-        clearExternalFlight()
+        if (!installFlow.returned(UpdateDestination.PERMISSION)) return
+        waitingForAndroid = false
         // Permission is not confirmation for this APK. A second explicit Install is required.
-        installHint = if (canRequestInstall()) "Permission granted. Tap Install update to continue."
+        installHint = if (apkInstaller.canRequestInstall()) "Permission granted. Tap Install update to continue."
             else "To install, allow Copycat to install unknown apps in Android settings."
     }
 
     fun installerReturned(completed: Boolean) {
-        if (flight != ExternalFlight.INSTALLER) return
-        clearExternalFlight()
+        if (!installFlow.returned(UpdateDestination.INSTALLER)) return
+        waitingForAndroid = false
         installHint = if (completed) "Android finished installing the update." else "The update wasn’t installed. You can try again."
     }
 
-    private fun launchExternal(which: ExternalFlight, launch: (Intent) -> Boolean, intent: Intent) {
-        flight = which
-        waitingForAndroid = true
+    private fun launchExternal(tap: UpdateInstallFlow.Tap, destination: UpdateDestination, apk: StagedUpdate, launch: () -> Boolean) {
         try {
-            if (!launch(intent)) clearExternalFlight()
+            installFlow.launch(tap, destination, apk, launch)
         } catch (_: RuntimeException) {
-            clearExternalFlight()
-            setStage(UpdatePanelStage.READY, if (which == ExternalFlight.PERMISSION)
+            setStage(UpdatePanelStage.READY, if (destination == UpdateDestination.PERMISSION)
                 "Couldn't open Android’s install permission settings." else "Couldn't open Android’s package installer.")
+        } finally {
+            waitingForAndroid = installFlow.waitingForAndroid
         }
-    }
-
-    private fun clearExternalFlight() {
-        flight = null
-        waitingForAndroid = false
     }
 
     private fun busy() = waitingForAndroid || panel.stage in setOf(
@@ -214,57 +214,14 @@ internal class CopycatUpdateController(private val app: Application) : AndroidVi
         })
     }
 
-    private fun canRequestInstall(): Boolean = try {
-        manager.canRequestPackageInstalls()
-    } catch (_: SecurityException) {
-        false
-    }
-
-    private fun verify(file: File, release: GitHubApkOffer) = verifyUpdateApk(
-        file, release.size, release.sha256, app.packageName, release.build, release.version,
-        installedIdentity = { identity(null) }, archiveIdentity = { identity(file) },
-    )
-
-    @Suppress("DEPRECATION")
-    private fun installerIntent(apk: File): Intent {
-        check(apk.canonicalFile.parentFile == installDirectory.canonicalFile)
-        val uri = FileProvider.getUriForFile(app, "${app.packageName}.updates", apk)
-        val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            clipData = ClipData.newRawUri("Copycat update", uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            putExtra(Intent.EXTRA_RETURN_RESULT, true)
-        }
-        // Send the private APK only to a system handler with platform install authority.
-        val installer = manager.queryIntentActivities(intent, PackageManager.MATCH_SYSTEM_ONLY or PackageManager.MATCH_DEFAULT_ONLY)
-            .firstOrNull { manager.checkPermission("android.permission.INSTALL_PACKAGES", it.activityInfo.packageName) == PackageManager.PERMISSION_GRANTED }
-            ?.activityInfo ?: error("No system package installer")
-        return intent.setClassName(installer.packageName, installer.name)
-    }
-
-    @Suppress("DEPRECATION")
-    private fun identity(file: File?): UpdateApkIdentity {
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
-        val info = checkNotNull(if (file == null) installedInfo(flags) else manager.getPackageArchiveInfo(file.path, flags))
-        val signers = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.signingInfo?.apkContentsSigners else info.signatures
-        val application = checkNotNull(info.applicationInfo)
-        return UpdateApkIdentity(info.packageName, info.buildCode(), info.versionName,
-            application.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0, signers.orEmpty().map { it.toByteArray() })
-    }
-
-    @Suppress("DEPRECATION")
-    private fun installedInfo(flags: Int) = manager.getPackageInfo(app.packageName, flags)
-
     @Suppress("DEPRECATION")
     private fun PackageInfo.buildCode() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) longVersionCode else versionCode.toLong()
 
     override fun onCleared() {
         cancellation?.set(true)
-        // Keep an APK that Android may still be staging. It is private and cache-evictable.
-        if (flight != ExternalFlight.INSTALLER) candidate?.discard()
+        installFlow.invalidatePreparation()
+        candidate?.discard()
     }
-
-    private enum class ExternalFlight { PERMISSION, INSTALLER }
 
     private companion object {
         fun File.discard() {

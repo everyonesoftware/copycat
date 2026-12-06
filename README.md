@@ -14,4 +14,6 @@ Pushes to `main` use [workflows-common](https://github.com/everyonesoftware/work
 
 ## Development
 
-With JDK 21, Android SDK 36, and a full Git checkout, run `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` (use `gradlew.bat` on Windows). Install the resulting debug APK on a test device to try camera capture. Capture projects remain in app-private storage. Launcher alias switching uses the `launcher-icons` library from Android Common, restored from Maven Central without credentials.
+With JDK 21, Android SDK 36, and a full Git checkout, run `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` (use `gradlew.bat` on Windows). Install the resulting debug APK on a test device to try camera capture. Capture projects remain in app-private storage. Launcher alias switching uses Android Common’s `launcher-icons` library.
+
+The in-app APK updater uses Android Common’s `updates-ui` library for download, verification, and Android installer handoff. Gradle resolves both Android Common libraries from the public Maven mirror; no sibling checkout is required.
