@@ -25,6 +25,8 @@ import androidx.core.content.FileProvider;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.lifecycle.Lifecycle;
+import androidx.lifecycle.ViewModelProvider;
 import java.io.File;
 import java.io.IOException;
 import java.text.DateFormat;
@@ -46,6 +48,7 @@ public final class MainActivity extends ComponentActivity {
     }
     private KittenTheme theme;
     private LauncherIcons launcherIcons;
+    private CopycatUpdateController updater;
     private Screen screen=Screen.LIBRARY;
     private Mode mode=Mode.OBJECT;
     private CaptureStore store;
@@ -59,9 +62,14 @@ public final class MainActivity extends ComponentActivity {
     };
     private final androidx.activity.result.ActivityResultLauncher<Intent> camera = registerForActivityResult(
         new ActivityResultContracts.StartActivityForResult(), result -> onPhotoResult(result.getResultCode()));
+    private final androidx.activity.result.ActivityResultLauncher<Intent> installPermission = registerForActivityResult(
+        new ActivityResultContracts.StartActivityForResult(), result -> updater.permissionReturned());
+    private final androidx.activity.result.ActivityResultLauncher<Intent> installer = registerForActivityResult(
+        new ActivityResultContracts.StartActivityForResult(), result -> updater.installerReturned(result.getResultCode()==RESULT_OK));
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        updater=new ViewModelProvider(this).get(CopycatUpdateController.class);
         getOnBackPressedDispatcher().addCallback(this, back);
         store=new CaptureStore(new File(getFilesDir(),"captures"),MainActivity::decodesJpeg);
         theme=KittenTheme.valueOf(getPreferences(MODE_PRIVATE).getString("kitten", "ORIGINAL"));
@@ -89,6 +97,16 @@ public final class MainActivity extends ComponentActivity {
 
     private static String aliasName(KittenTheme t) { return MainActivity.class.getPackage().getName()+"."+t.alias; }
     private void applyLauncher() { launcherIcons.select(aliasName(theme)); }
+
+    void installUpdate() {
+        updater.install(intent -> launchUpdateActivity(installPermission,intent), intent -> launchUpdateActivity(installer,intent));
+    }
+
+    private boolean launchUpdateActivity(androidx.activity.result.ActivityResultLauncher<Intent> launcher,Intent intent) {
+        if(screen!=Screen.SETTINGS || !getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) return false;
+        launcher.launch(intent);
+        return true;
+    }
 
     private void capture() {
         if(pendingUri!=null) return;
@@ -221,6 +239,7 @@ public final class MainActivity extends ComponentActivity {
                 break;
             case SETTINGS:
                 heading("COPYCAT","Settings","Manage appearance and app updates.");
+                add(body,CopycatUpdates.create(this,theme,updater),24);
                 var themesTitle=text("Themes",20,theme.text,true);
                 ViewCompat.setAccessibilityHeading(themesTitle,true);
                 add(body,themesTitle,24);
@@ -237,7 +256,6 @@ public final class MainActivity extends ComponentActivity {
                     b.setCompoundDrawablesRelative(drawable,null,null,null); b.setCompoundDrawablePadding(dp(9)); b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
                     add(body,b,9);
                 }
-                add(body,CopycatUpdates.create(this,theme),24);
                 break;
         }
         setContentView(root);
