@@ -210,7 +210,7 @@ internal class CopycatUpdateController(private val app: Application) : AndroidVi
 
     private fun setStage(stage: UpdatePanelStage, error: String? = null) {
         panel = panel.copy(stage = stage, error = error, release = offer?.let {
-            UpdatePanelOffer("${it.build}:${it.sha256}", "Version ${it.version}", it.size, null)
+            UpdatePanelOffer("${it.build}:${it.sha256}", "Version ${it.version}", it.size, it.changelog)
         })
     }
 
