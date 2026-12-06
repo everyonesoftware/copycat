@@ -13,10 +13,14 @@ import android.os.Bundle;
 import android.provider.MediaStore;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
 import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
@@ -194,7 +198,48 @@ public final class MainActivity extends ComponentActivity {
         var block=column(); block.setPadding(dp(15),dp(13),dp(15),dp(14)); block.setBackground(panel(theme.surface,theme.border,14));
         add(block,text(title,17,theme.text,true),0); add(block,text(desc,15,theme.muted,false),5); add(body,block,14);
     }
-    private void render() {
+    private Spinner themePicker(ScrollView scroll) {
+        var picker=new Spinner(this,Spinner.MODE_DROPDOWN);
+        picker.setId(View.generateViewId());
+        picker.setBackground(new RippleDrawable(ColorStateList.valueOf(0x224b5287),panel(theme.surface,theme.border,13),null));
+        picker.setPopupBackgroundDrawable(panel(theme.surface,theme.border,13));
+        var choices=KittenTheme.values();
+        picker.setAdapter(new ArrayAdapter<KittenTheme>(this,android.R.layout.simple_spinner_item,choices) {
+            private View row(int position,boolean dropdown) {
+                var choice=getItem(position);
+                String label=choice.title+" · "+choice.cat;
+                if(dropdown && choice==theme) label+=" · Selected";
+                var item=text(label,16,theme.text,choice==theme);
+                item.setMinHeight(dp(52));
+                item.setPadding(dp(14),dp(7),dp(14),dp(7));
+                item.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+                var icon=getDrawable(choice.icon);
+                icon.setBounds(0,0,dp(37),dp(37));
+                var arrow=dropdown?null:getDrawable(R.drawable.ic_dropdown).mutate();
+                if(arrow!=null) { arrow.setTint(theme.muted); arrow.setBounds(0,0,dp(24),dp(24)); }
+                item.setCompoundDrawablesRelative(icon,null,arrow,null);
+                item.setCompoundDrawablePadding(dp(9));
+                return item;
+            }
+            @Override public View getView(int position,View convertView,ViewGroup parent) { return row(position,false); }
+            @Override public View getDropDownView(int position,View convertView,ViewGroup parent) { return row(position,true); }
+        });
+        picker.setSelection(theme.ordinal());
+        picker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent,View view,int position,long id) {
+                var choice=choices[position];
+                if(choice==theme)return;
+                getPreferences(MODE_PRIVATE).edit().putString("kitten",choice.name()).apply();
+                theme=choice;applyLauncher();int y=scroll.getScrollY();render(parent.hasFocus());
+                var updated=scroller;
+                updated.post(()->updated.scrollTo(0,y));
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        });
+        return picker;
+    }
+    private void render() { render(false); }
+    private void render(boolean restoreThemeFocus) {
         back.setEnabled(screen!=Screen.LIBRARY);
         var root=column(); root.setBackgroundColor(theme.bg);
         WindowCompat.setDecorFitsSystemWindows(getWindow(),false);
@@ -212,6 +257,7 @@ public final class MainActivity extends ComponentActivity {
         root.addView(top);
         var scroll=new ScrollView(this); scroll.setFillViewport(true); scroller=scroll;
         body=column(); body.setPadding(dp(21),dp(21),dp(21),dp(27)); scroll.addView(body); root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        Spinner settingsPicker=null;
         switch(screen) {
             case LIBRARY:
                 heading("SCAN LIBRARY","Your scans","Capture objects, rooms, and buildings. Saved photos stay on this device.");
@@ -241,24 +287,17 @@ public final class MainActivity extends ComponentActivity {
                 heading("COPYCAT","Settings","Manage appearance and app updates.");
                 add(body,CopycatUpdates.create(this,theme,updater),24);
                 var themesTitle=text("Themes",20,theme.text,true);
+                var picker=themePicker(scroll);
+                settingsPicker=picker;
+                themesTitle.setLabelFor(picker.getId());
                 ViewCompat.setAccessibilityHeading(themesTitle,true);
                 add(body,themesTitle,24);
                 add(body,text("Your app colors and launcher icon change together.",16,theme.muted,false),5);
-                for(var choice:KittenTheme.values()) {
-                    var b=button(choice.title+" · "+choice.cat+(choice==theme?" · Selected":""),choice==theme,()->{
-                        if(choice==theme)return;
-                        getPreferences(MODE_PRIVATE).edit().putString("kitten",choice.name()).apply();
-                        theme=choice;applyLauncher();int y=scroll.getScrollY();render();
-                        var updated=scroller;
-                        updated.post(()->updated.scrollTo(0,y));
-                    });
-                    var drawable=getDrawable(choice.icon); drawable.setBounds(0,0,dp(37),dp(37));
-                    b.setCompoundDrawablesRelative(drawable,null,null,null); b.setCompoundDrawablePadding(dp(9)); b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-                    add(body,b,9);
-                }
+                add(body,picker,9);
                 break;
         }
         setContentView(root);
+        if(restoreThemeFocus && settingsPicker!=null) settingsPicker.requestFocus();
         var system=WindowCompat.getInsetsController(getWindow(),root);
         system.setAppearanceLightStatusBars(darkIcons);
         system.setAppearanceLightNavigationBars(darkIcons);
