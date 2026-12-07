@@ -31,6 +31,7 @@ android {
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {
+    implementation 'com.google.ar:core:1.57.0'
     implementation 'net.everyonesoftware.android:launcher-icons:0.1.15'
     implementation 'net.everyonesoftware.android:updates-ui:0.1.15'
     implementation platform('androidx.compose:compose-bom:2025.11.01')

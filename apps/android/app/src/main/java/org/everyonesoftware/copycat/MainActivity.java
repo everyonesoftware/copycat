@@ -1,16 +1,11 @@
 package org.everyonesoftware.copycat;
 
-import android.content.ActivityNotFoundException;
-import android.content.ClipData;
 import android.content.Intent;
 import android.content.res.ColorStateList;
-import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.net.Uri;
 import android.os.Bundle;
-import android.provider.MediaStore;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -25,47 +20,30 @@ import android.widget.TextView;
 import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.core.content.FileProvider;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.ViewModelProvider;
 import java.io.File;
-import java.io.IOException;
 import java.text.DateFormat;
 import java.util.Arrays;
 import java.util.Date;
 import net.everyonesoftware.android.launcher.LauncherIcons;
 
 public final class MainActivity extends ComponentActivity {
-    private static final int GRANTS = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
-    private enum Screen { LIBRARY, CHOOSE, CAPTURE, SETTINGS }
-    private enum Mode {
-        OBJECT("Object", "Keep the curves and fine detail.", "Start at eye level, then circle the object. Overlap each photo with the last. Take a second pass from higher up to catch the top."),
-        ROOM("Room", "Capture the structure of an interior.", "Walk the perimeter and photograph wall corners, the floor, and ceiling edges. Catch the same wall above and beside furniture when possible."),
-        EXTERIOR("Exterior", "Walk around a building from outside.", "Work your way around the building. Take extra overlapping photos through corners. Roof areas you cannot see are not captured.");
-        final String title, summary, guide;
-        Mode(String title, String summary, String guide) { this.title=title; this.summary=summary; this.guide=guide; }
-        String id() { return name().toLowerCase(java.util.Locale.ROOT); }
-        static Mode from(File session) { return valueOf(CaptureStore.mode(session).toUpperCase(java.util.Locale.ROOT)); }
-    }
+    private enum Screen { LIBRARY, SETTINGS }
     private KittenTheme theme;
     private LauncherIcons launcherIcons;
     private CopycatUpdateController updater;
     private Screen screen=Screen.LIBRARY;
-    private Mode mode=Mode.OBJECT;
-    private CaptureStore store;
-    private File session;
-    private Uri pendingUri;
     private LinearLayout body;
     private ScrollView scroller;
-    private String error;
+
     private final OnBackPressedCallback back = new OnBackPressedCallback(false) {
         @Override public void handleOnBackPressed() { navigateBack(); }
     };
-    private final androidx.activity.result.ActivityResultLauncher<Intent> camera = registerForActivityResult(
-        new ActivityResultContracts.StartActivityForResult(), result -> onPhotoResult(result.getResultCode()));
+
     private final androidx.activity.result.ActivityResultLauncher<Intent> installPermission = registerForActivityResult(
         new ActivityResultContracts.StartActivityForResult(), result -> updater.permissionReturned());
     private final androidx.activity.result.ActivityResultLauncher<Intent> installer = registerForActivityResult(
@@ -75,28 +53,20 @@ public final class MainActivity extends ComponentActivity {
         super.onCreate(saved);
         updater=new ViewModelProvider(this).get(CopycatUpdateController.class);
         getOnBackPressedDispatcher().addCallback(this, back);
-        store=new CaptureStore(new File(getFilesDir(),"captures"),MainActivity::decodesJpeg);
         theme=KittenTheme.valueOf(getPreferences(MODE_PRIVATE).getString("kitten", "ORIGINAL"));
         launcherIcons=new LauncherIcons(this, aliasName(KittenTheme.ORIGINAL),
             Arrays.stream(KittenTheme.values()).filter(t->t!=KittenTheme.ORIGINAL).map(MainActivity::aliasName).toArray(String[]::new));
         applyLauncher();
         if(saved!=null) {
             String savedScreen=saved.getString("screen", "LIBRARY");
-            screen="THEMES".equals(savedScreen)||"UPDATES".equals(savedScreen)?Screen.SETTINGS:Screen.valueOf(savedScreen);
-            mode=Mode.valueOf(saved.getString("mode", "OBJECT"));
-            String name=saved.getString("session");
-            if(name!=null) try { session=store.resolve(name); } catch(IOException x) { screen=Screen.LIBRARY; }
-            String uri=saved.getString("pending");
-            if(uri!=null && session!=null) pendingUri=Uri.parse(uri);
+            if("SETTINGS".equals(savedScreen)||"THEMES".equals(savedScreen)||"UPDATES".equals(savedScreen)) screen=Screen.SETTINGS;
         }
-        render();
+        if(screen==Screen.SETTINGS) render();
     }
 
     @Override public void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        out.putString("screen",screen.name()); out.putString("mode",mode.name());
-        if(session!=null) out.putString("session",session.getName());
-        if(pendingUri!=null) out.putString("pending",pendingUri.toString());
+        out.putString("screen",screen.name());
     }
 
     private static String aliasName(KittenTheme t) { return MainActivity.class.getPackage().getName()+"."+t.alias; }
@@ -122,63 +92,14 @@ public final class MainActivity extends ComponentActivity {
         return true;
     }
 
-    private void capture() {
-        if(pendingUri!=null) return;
-        try {
-            if(session==null) session=store.create(mode.id());
-            Uri uri=FileProvider.getUriForFile(this,getPackageName()+".captures",store.pending(session));
-            Intent intent=new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
-            intent.putExtra(MediaStore.EXTRA_OUTPUT,uri);
-            intent.addFlags(GRANTS);
-            intent.setClipData(ClipData.newRawUri("Copycat photo destination",uri));
-            pendingUri=uri;
-            camera.launch(intent);
-        } catch (ActivityNotFoundException x) {
-            pendingUri=null; error="No camera app is available on this device."; render();
-        } catch (IOException | SecurityException x) {
-            pendingUri=null; error="Could not open the camera or prepare photo storage."; render();
-        }
+    @Override protected void onResume() {
+        super.onResume();
+        if(screen==Screen.LIBRARY) render();
     }
 
-    private void onPhotoResult(int result) {
-        if(session==null || pendingUri==null) return;
-        String file=pendingUri.getLastPathSegment();
-        revokeUriPermission(pendingUri,GRANTS);
-        pendingUri=null;
-        try {
-            boolean saved=store.finish(session,file,result==RESULT_OK);
-            if(result==RESULT_OK&&!saved) error="The camera did not return a usable photo. Try again.";
-        } catch(IOException x) { error="The photo could not be saved. Try again."; }
-        screen=Screen.CAPTURE;
-        render();
-    }
-
-    private static boolean decodesJpeg(File file) {
-        var opts=new BitmapFactory.Options();
-        opts.inJustDecodeBounds=true;
-        BitmapFactory.decodeFile(file.getPath(),opts);
-        int biggest=Math.max(opts.outWidth,opts.outHeight);
-        if(opts.outWidth<=0||opts.outHeight<=0||biggest>32768||!"image/jpeg".equals(opts.outMimeType))return false;
-        opts.inJustDecodeBounds=false;
-        opts.inSampleSize=1;
-        while(biggest/opts.inSampleSize>1024)opts.inSampleSize*=2;
-        var sample=BitmapFactory.decodeFile(file.getPath(),opts);
-        if(sample==null)return false;
-        sample.recycle();return true;
-    }
-
-    private void go(Screen next) { error=null; screen=next; render(); }
-    private void leaveCapture(Screen next) {
-        if(session!=null) try { store.discardEmpty(session); } catch(IOException ignored) { /* An empty folder is not a library item. */ }
-        session=null; go(next);
-    }
+    private void go(Screen next) { screen=next; render(); }
     private void navigateBack() {
-        switch(screen) {
-            case CAPTURE: leaveCapture(Screen.LIBRARY); break;
-            case SETTINGS: go(Screen.LIBRARY); break;
-            case CHOOSE: go(Screen.LIBRARY); break;
-            default: break;
-        }
+        if(screen==Screen.SETTINGS) go(Screen.LIBRARY);
     }
 
     private int dp(float v) { return Math.round(v*getResources().getDisplayMetrics().density); }
@@ -271,28 +192,15 @@ public final class MainActivity extends ComponentActivity {
         Spinner settingsPicker=null;
         switch(screen) {
             case LIBRARY:
-                heading("SCAN LIBRARY","Your scans","Capture objects, rooms, and buildings. Saved photos stay on this device.");
-                add(body,button("New scan",true,()->go(Screen.CHOOSE)),20);
-                add(body,text("Projects",20,theme.text,true),24);
-                var sessions=store.sessions();
-                if(sessions.isEmpty()) card("No captures yet","Start a scan to collect overlapping photos.");
-                for(File item:sessions) {
-                    int n=store.frames(item).size();
+                heading("SCAN LIBRARY","Your scans","Walk around an object to build a 3D model on this device.");
+                add(body,button("Scan an object",true,()->startActivity(ScanActivity.intent(this,LiveScanActivity.class,theme))),20);
+                add(body,text("Saved models",20,theme.text,true),24);
+                var models=ScanFiles.list(this);
+                if(models.length==0) card("No models yet","Start with a still, textured object in good light.");
+                for(File item:models) {
                     String date=DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT).format(new Date(item.lastModified()));
-                    add(body,button(Mode.from(item).title+" · "+n+(n==1?" photo":" photos")+"\n"+date,false,()->{mode=Mode.from(item);session=item;go(Screen.CAPTURE);}),10);
+                    add(body,button("Object scan\n"+date,false,()->startActivity(ModelActivity.open(this,theme,item.getName()))),10);
                 }
-                break;
-            case CHOOSE:
-                heading("NEW SCAN","What are you scanning?","Choose the guide that matches your subject.");
-                for(var kind:Mode.values()) add(body,button(kind.title+"\n"+kind.summary,false,()->{mode=kind;session=null;go(Screen.CAPTURE);}),14);
-                break;
-            case CAPTURE:
-                heading("CAPTURE GUIDE",mode.title+" scan",mode.guide);
-                int count=session==null?0:store.frames(session).size();
-                card(count+(count==1?" photo saved":" photos saved"),"Each photo opens Android’s camera. Reconstruction is not available in this build.");
-                if(error!=null) card("Capture needs attention",error);
-                var take=button("Take photo",true,()->{error=null;capture();}); take.setEnabled(pendingUri==null); add(body,take,17);
-                add(body,button("Done",false,()->leaveCapture(Screen.LIBRARY)),10);
                 break;
             case SETTINGS:
                 heading("COPYCAT","Settings","Manage appearance and app updates.");
