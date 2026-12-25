@@ -16,13 +16,13 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: everyonesoftware/workflows-common/actions/setup-native-android-v1@21a071fdb747a8a652c88475ad71158af411c7eb
+      - uses: everyonesoftware/workflows-common/actions/setup-native-android-v1@8ad2955023e9a4159076cf99f9ccdcad2a7ae4af
       - run: bash gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
   release:
     if: github.event_name == 'push' && github.repository == 'everyonesoftware/copycat'
     permissions:
       contents: write
-    uses: everyonesoftware/workflows-common/.github/workflows/release-v1.yml@21a071fdb747a8a652c88475ad71158af411c7eb
+    uses: everyonesoftware/workflows-common/.github/workflows/release-v1.yml@8ad2955023e9a4159076cf99f9ccdcad2a7ae4af
     with:
       config: .github/release.json
     secrets:
